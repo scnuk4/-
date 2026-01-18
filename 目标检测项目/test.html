@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <style>
+      .container-wrapper {
+            display: flex;
+            flex-wrap: wrap;
+        }
+
+      .v-container {
+            margin: 10px;
+            width: calc(25% - 20px);  /* 四个摄像头均分屏幕宽度 */
+        }
+
+      .video-box {
+            border: 1px solid #ccc;
+            height: 300px;
+        }
+
+      .control-box {
+            margin-top: 10px;
+            text-align: center;
+        }
+
+      .btn {
+            margin: 5px;
+            padding: 5px 15px;
+        }
+
+      .status-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-left: 5px;
+        }
+
+      .connected {
+            background-color: green;
+        }
+
+      .disconnected {
+            background-color: red;
+        }
+
+      .message-box {
+            margin-top: 10px;
+            color: green;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container-wrapper">
+        <!-- 摄像头1：本地摄像头 -->
+        <div class="v-container">
+            <div class="video-box">
+                <canvas class="video-canvas"></canvas>
+            </div>
+            <div class="control-box">
+                <div>
+                    <button class="btn btn-config" onclick="sendConfig(0)">发送配置</button>
+                    <button class="btn btn-start-stream" onclick="startStream(0)" disabled>接收视频流</button>
+                    <span class="status-indicator disconnected"></span>
+                </div>
+                <button class="btn btn-close" onclick="closeCamera(0)" disabled>关闭摄像头</button>
+                <div class="message-box" id="message-box-0"></div>
+            </div>
+        </div>
+
+        <!-- 摄像头2：网络摄像头1 -->
+        <div class="v-container">
+            <div class="video-box">
+                <canvas class="video-canvas"></canvas>
+            </div>
+            <div class="control-box">
+                <div>
+                    <button class="btn btn-config" onclick="sendConfig(1)">发送配置</button>
+                    <button class="btn btn-start-stream" onclick="startStream(1)" disabled>接收视频流</button>
+                    <span class="status-indicator disconnected"></span>
+                </div>
+                <button class="btn btn-close" onclick="closeCamera(1)" disabled>关闭摄像头</button>
+                <div class="message-box" id="message-box-1"></div>
+            </div>
+        </div>
+
+        <!-- 摄像头3：网络摄像头2 -->
+        <div class="v-container">
+            <div class="video-box">
+                <canvas class="video-canvas"></canvas>
+            </div>
+            <div class="control-box">
+                <div>
+                    <button class="btn btn-config" onclick="sendConfig(2)">发送配置</button>
+                    <button class="btn btn-start-stream" onclick="startStream(2)" disabled>接收视频流</button>
+                    <span class="status-indicator disconnected"></span>
+                </div>
+                <button class="btn btn-close" onclick="closeCamera(2)" disabled>关闭摄像头</button>
+                <div class="message-box" id="message-box-2"></div>
+            </div>
+        </div>
+
+        <!-- 摄像头4：新增网络摄像头 -->
+        <div class="v-container">
+            <div class="video-box">
+                <canvas class="video-canvas"></canvas>
+            </div>
+            <div class="control-box">
+                <div>
+                    <button class="btn btn-config" onclick="sendConfig(3)">发送配置</button>
+                    <button class="btn btn-start-stream" onclick="startStream(3)" disabled>接收视频流</button>
+                    <span class="status-indicator disconnected"></span>
+                </div>
+                <button class="btn btn-close" onclick="closeCamera(3)" disabled>关闭摄像头</button>
+                <div class="message-box" id="message-box-3"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const deviceConfigs = [
+            // 本地摄像头
+            {
+                id: "webcam_0",
+                deviceName: "本地摄像头1",
+                algorithm: [{ name: "smoke", threshold: 0.35 }],
+                rtspUrl: "0",
+                reportUrl: "http://报警接口1",
+                area: { x: 100, y: 150, width: 200, height: 200 }
+            },
+            // 网络摄像头1
+            {
+                id: "ip_cam_1",
+                deviceName: "网络摄像头1",
+                algorithm: [{ name: "smoke", threshold: 0.4 }],
+                rtspUrl: "rtsp://192.168.1.10:8080/h264_ulaw.sdp",
+                reportUrl: "http://报警接口1",
+                area: { x: 100, y: 150, width: 200, height: 200 }
+            },
+            // 网络摄像头2
+            {
+                id: "ip_cam_2",
+                deviceName: "网络摄像头2",
+                algorithm: [{ name: "smoke", threshold: 0.4 }],
+                rtspUrl: "rtsp://192.168.30.156:8080/h264_ulaw.sdp",
+                reportUrl: "http://报警接口1",
+                area: { x: 100, y: 150, width: 200, height: 200 }
+            },
+            // 新增网络摄像头
+            {
+                id: "ip_cam_3",
+                deviceName: "网络摄像头3",
+                algorithm: [{ name: "smoke", threshold: 0.4 }],
+                rtspUrl: "rtsp://192.168.30.157:8080/h264_ulaw.sdp",
+                reportUrl: "http://报警接口1",
+                area: { x: 100, y: 150, width: 200, height: 200 }
+            }
+        ];
+
+        const connectionPool = new Map();
+
+        window.addEventListener('load', () => {
+            const containers = document.getElementsByClassName('v-container');
+            for (let i = 0; i < containers.length; i++) {
+                const cameraId = localStorage.getItem(`camera_id_${i}`);
+                const startStreamBtn = containers[i].querySelector('.btn-start-stream');
+                const closeBtn = containers[i].querySelector('.btn-close');
+                const statusIndicator = containers[i].querySelector('.status-indicator');
+
+                if (cameraId) {
+                    startStreamBtn.disabled = false;
+                    closeBtn.disabled = false;
+                    statusIndicator.className = 'status-indicator connected';
+                } else {
+                    startStreamBtn.disabled = true;
+                    closeBtn.disabled = true;
+                    statusIndicator.className = 'status-indicator disconnected';
+                }
+            }
+        });
+
+        function sendConfig(index) {
+            const container = document.getElementsByClassName('v-container')[index];
+            const statusIndicator = container.querySelector('.status-indicator');
+            const startStreamBtn = container.querySelector('.btn-start-stream');
+            const closeBtn = container.querySelector('.btn-close');
+            const messageBox = document.getElementById(`message-box-${index}`);
+
+            const ws = new WebSocket('ws://localhost:5000');
+            connectionPool.set(index, {
+                ws,
+                status: 'configuring',
+                id: deviceConfigs[index].id
+            });
+
+            ws.onopen = () => {
+                console.log(`配置连接已打开: ${deviceConfigs[index].id}`);
+                ws.send(JSON.stringify(deviceConfigs[index]));
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.status === "success") {
+                        console.log(data.message);
+                        messageBox.textContent = data.message;
+                        localStorage.setItem(`camera_id_${index}`, deviceConfigs[index].id);
+                        statusIndicator.className = 'status-indicator connected';
+                        startStreamBtn.disabled = false;
+                        closeBtn.disabled = false;
+                    }
+                } catch (e) {
+                    console.error(`解析消息错误: ${e}`);
+                }
+            };
+
+            ws.onclose = () => {
+                console.log(`配置连接已关闭: ${deviceConfigs[index].id}`);
+                statusIndicator.className = 'status-indicator disconnected';
+                startStreamBtn.disabled = true;
+                closeBtn.disabled = true;
+                connectionPool.delete(index);
+            };
+
+            ws.onerror = (error) => {
+                console.error(`配置连接错误: ${error}`);
+                statusIndicator.className = 'status-indicator disconnected';
+                startStreamBtn.disabled = true;
+                closeBtn.disabled = true;
+                connectionPool.delete(index);
+            };
+        }
+
+        function startStream(index) {
+            const cameraId = localStorage.getItem(`camera_id_${index}`);
+            if (!cameraId) {
+                alert('请先发送配置');
+                return;
+            }
+
+            const config = deviceConfigs[index];
+
+            const container = document.getElementsByClassName('v-container')[index];
+            const canvas = container.querySelector('canvas');
+            canvas.width = 640;
+            canvas.height = 480;
+            const ctx = canvas.getContext('2d');
+
+            const ws = new WebSocket('ws://localhost:5000');
+            connectionPool.set(index, {
+                ws,
+                status: 'streaming',
+                id: cameraId
+            });
+
+            ws.onopen = () => {
+                console.log(`视频流连接已打开: ${cameraId}`);
+                ws.send(JSON.stringify({
+                    action: "start_stream",
+                    id: cameraId,
+                    rtspUrl: config.rtspUrl,
+                    algorithm: config.algorithm,
+                    reportUrl: config.reportUrl,
+                    area: config.area
+                }));
+            };
+
+            ws.onmessage = async (event) => {
+                try {
+                    console.log(`接收视频帧: ${cameraId}`);
+                    const img = await createImageBitmap(new Blob([event.data]));
+                    ctx.drawImage(img, 0, 0);
+                    img.close();
+                } catch (e) {
+                    console.error(`显示视频帧错误: ${e}`);
+                }
+            };
+
+            ws.onclose = () => {
+                console.log(`视频流连接已关闭: ${cameraId}`);
+                connectionPool.delete(index);
+            };
+
+            ws.onerror = (error) => {
+                console.error(`视频流连接错误: ${error}`);
+                connectionPool.delete(index);
+            };
+        }
+
+        function closeCamera(index) {
+            const cameraId = localStorage.getItem(`camera_id_${index}`);
+            if (!cameraId) {
+                alert('请先发送配置');
+                return;
+            }
+
+            const ws = new WebSocket('ws://localhost:5000');
+            const messageBox = document.getElementById(`message-box-${index}`);
+
+            ws.onopen = () => {
+                console.log(`关闭连接已打开: ${cameraId}`);
+                ws.send(JSON.stringify({
+                    action: "close",
+                    id: cameraId
+                }));
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.status === "success") {
+                        console.log(data.message);
+                        messageBox.textContent = data.message;
+                        ws.close();
+                        localStorage.removeItem(`camera_id_${index}`);
+                        const container = document.getElementsByClassName('v-container')[index];
+                        const startStreamBtn = container.querySelector('.btn-start-stream');
+                        const closeBtn = container.querySelector('.btn-close');
+                        const statusIndicator = container.querySelector('.status-indicator');
+                        startStreamBtn.disabled = true;
+                        closeBtn.disabled = true;
+                        statusIndicator.className = 'status-indicator disconnected';
+                    }
+                } catch (e) {
+                    console.error(`解析消息错误: ${e}`);
+                }
+            };
+
+            ws.onclose = () => {
+                console.log(`关闭连接已关闭: ${cameraId}`);
+            };
+
+            ws.onerror = (error) => {
+                console.error(`关闭连接错误: ${error}`);
+            };
+        }
+    </script>
+</body>
+
+</html>
+    
